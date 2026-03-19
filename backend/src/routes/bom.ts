@@ -1,9 +1,11 @@
-import { FastifyInstance } from 'fastify';
+import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../db';
 
-export async function bomRoutes(app: FastifyInstance) {
-  // GET /bom/:parentId — get all components for a finished-good/component
-  app.get<{ Params: { parentId: string } }>('/:parentId', async (req, reply) => {
+export const bomRouter = Router();
+
+// GET /bom/:parentId — get all components for a finished-good/component
+bomRouter.get('/:parentId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { rows } = await db.query(
       `SELECT b.bom_id, b.quantity,
               p.product_id, p.name, p.sku, p.product_type, p.unit
@@ -13,11 +15,15 @@ export async function bomRoutes(app: FastifyInstance) {
        ORDER BY p.name`,
       [req.params.parentId]
     );
-    return rows;
-  });
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // POST /bom — add a BOM line
-  app.post('/', async (req, reply) => {
+// POST /bom — add a BOM line
+bomRouter.post('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { parent_id, child_id, quantity } = req.body as {
       parent_id: number;
       child_id: number;
@@ -31,16 +37,22 @@ export async function bomRoutes(app: FastifyInstance) {
        RETURNING *`,
       [parent_id, child_id, quantity]
     );
-    return reply.code(201).send(rows[0]);
-  });
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // DELETE /bom/:bomId — remove a BOM line
-  app.delete<{ Params: { bomId: string } }>('/:bomId', async (req, reply) => {
+// DELETE /bom/:bomId — remove a BOM line
+bomRouter.delete('/:bomId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { rowCount } = await db.query(
       `DELETE FROM bom WHERE bom_id = $1`,
       [req.params.bomId]
     );
-    if (!rowCount) return reply.notFound('BOM line not found');
-    return reply.code(204).send();
-  });
-}
+    if (!rowCount) return res.status(404).json({ error: 'BOM line not found' });
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+});

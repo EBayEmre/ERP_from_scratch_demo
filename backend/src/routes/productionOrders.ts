@@ -1,9 +1,11 @@
-import { FastifyInstance } from 'fastify';
+import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../db';
 
-export async function productionOrderRoutes(app: FastifyInstance) {
-  // GET /production-orders — list, optional ?status= filter
-  app.get('/', async (req, reply) => {
+export const productionOrderRouter = Router();
+
+// GET /production-orders — list, optional ?status= filter
+productionOrderRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { status } = req.query as { status?: string };
     const params: unknown[] = [];
     const where = status
@@ -17,11 +19,15 @@ export async function productionOrderRoutes(app: FastifyInstance) {
        ORDER BY po.created_at DESC`,
       params
     );
-    return rows;
-  });
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // GET /production-orders/:id — with BOM material requirements
-  app.get<{ Params: { id: string } }>('/:id', async (req, reply) => {
+// GET /production-orders/:id — with BOM material requirements
+productionOrderRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { rows: orderRows } = await db.query(
       `SELECT po.*, p.name AS product_name, p.sku
        FROM production_orders po
@@ -29,7 +35,7 @@ export async function productionOrderRoutes(app: FastifyInstance) {
        WHERE po.production_order_id = $1`,
       [req.params.id]
     );
-    if (!orderRows[0]) return reply.notFound('Production order not found');
+    if (!orderRows[0]) return res.status(404).json({ error: 'Production order not found' });
 
     const order = orderRows[0];
     // compute material requirements = BOM qty * qty_to_produce
@@ -45,11 +51,15 @@ export async function productionOrderRoutes(app: FastifyInstance) {
        WHERE b.parent_id = $2`,
       [order.qty_to_produce, order.product_id]
     );
-    return { ...order, materials };
-  });
+    res.json({ ...order, materials });
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // POST /production-orders — create
-  app.post('/', async (req, reply) => {
+// POST /production-orders — create
+productionOrderRouter.post('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { product_id, qty_to_produce, notes } = req.body as {
       product_id: number;
       qty_to_produce: number;
@@ -60,11 +70,15 @@ export async function productionOrderRoutes(app: FastifyInstance) {
        VALUES ($1, $2, $3) RETURNING *`,
       [product_id, qty_to_produce, notes ?? null]
     );
-    return reply.code(201).send(rows[0]);
-  });
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // PATCH /production-orders/:id/status — advance status and consume/add stock
-  app.patch<{ Params: { id: string } }>('/:id/status', async (req, reply) => {
+// PATCH /production-orders/:id/status — advance status and consume/add stock
+productionOrderRouter.patch('/:id/status', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { status } = req.body as { status: string };
 
     const client = await db.connect();
@@ -77,7 +91,7 @@ export async function productionOrderRoutes(app: FastifyInstance) {
       );
       if (!orderRows[0]) {
         await client.query('ROLLBACK');
-        return reply.notFound('Production order not found');
+        return res.status(404).json({ error: 'Production order not found' });
       }
       const order = orderRows[0];
 
@@ -124,12 +138,14 @@ export async function productionOrderRoutes(app: FastifyInstance) {
       );
 
       await client.query('COMMIT');
-      return rows[0];
+      res.json(rows[0]);
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
     } finally {
       client.release();
     }
-  });
-}
+  } catch (err) {
+    next(err);
+  }
+});

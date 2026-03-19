@@ -1,9 +1,11 @@
-import { FastifyInstance } from 'fastify';
+import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../db';
 
-export async function productRoutes(app: FastifyInstance) {
-  // GET /products — list all, optional ?type= filter and ?search= by name/sku
-  app.get('/', async (req, reply) => {
+export const productRouter = Router();
+
+// GET /products — list all, optional ?type= filter and ?search= by name/sku
+productRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { type, search } = req.query as { type?: string; search?: string };
     const conditions: string[] = [];
     const params: unknown[] = [];
@@ -22,11 +24,15 @@ export async function productRoutes(app: FastifyInstance) {
       `SELECT * FROM products ${where} ORDER BY product_id`,
       params
     );
-    return rows;
-  });
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // GET /products/:id — single product with its stock level
-  app.get<{ Params: { id: string } }>('/:id', async (req, reply) => {
+// GET /products/:id — single product with its stock level
+productRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { rows } = await db.query(
       `SELECT p.*, ws.quantity AS stock_qty
        FROM products p
@@ -34,12 +40,16 @@ export async function productRoutes(app: FastifyInstance) {
        WHERE p.product_id = $1`,
       [req.params.id]
     );
-    if (!rows[0]) return reply.notFound('Product not found');
-    return rows[0];
-  });
+    if (!rows[0]) return res.status(404).json({ error: 'Product not found' });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // POST /products — create product (also seeds a warehouse_stock row)
-  app.post('/', async (req, reply) => {
+// POST /products — create product (also seeds a warehouse_stock row)
+productRouter.post('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { name, sku, product_type, unit = 'pcs', description } = req.body as {
       name: string;
       sku: string;
@@ -62,17 +72,21 @@ export async function productRoutes(app: FastifyInstance) {
         [rows[0].product_id]
       );
       await client.query('COMMIT');
-      return reply.code(201).send(rows[0]);
+      res.status(201).json(rows[0]);
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
     } finally {
       client.release();
     }
-  });
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // PATCH /products/:id — update product fields
-  app.patch<{ Params: { id: string } }>('/:id', async (req, reply) => {
+// PATCH /products/:id — update product fields
+productRouter.patch('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const fields = req.body as Record<string, unknown>;
     const allowed = ['name', 'sku', 'product_type', 'unit', 'description'];
     const sets: string[] = [];
@@ -85,7 +99,7 @@ export async function productRoutes(app: FastifyInstance) {
         sets.push(`${key} = $${params.length}${cast}`);
       }
     }
-    if (!sets.length) return reply.badRequest('No valid fields to update');
+    if (!sets.length) return res.status(400).json({ error: 'No valid fields to update' });
 
     sets.push(`updated_at = NOW()`);
     params.push(req.params.id);
@@ -94,17 +108,23 @@ export async function productRoutes(app: FastifyInstance) {
       `UPDATE products SET ${sets.join(', ')} WHERE product_id = $${params.length} RETURNING *`,
       params
     );
-    if (!rows[0]) return reply.notFound('Product not found');
-    return rows[0];
-  });
+    if (!rows[0]) return res.status(404).json({ error: 'Product not found' });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // DELETE /products/:id
-  app.delete<{ Params: { id: string } }>('/:id', async (req, reply) => {
+// DELETE /products/:id
+productRouter.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { rowCount } = await db.query(
       `DELETE FROM products WHERE product_id = $1`,
       [req.params.id]
     );
-    if (!rowCount) return reply.notFound('Product not found');
-    return reply.code(204).send();
-  });
-}
+    if (!rowCount) return res.status(404).json({ error: 'Product not found' });
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+});

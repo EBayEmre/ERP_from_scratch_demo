@@ -1,9 +1,11 @@
-import { FastifyInstance } from 'fastify';
+import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../db';
 
-export async function stockRoutes(app: FastifyInstance) {
-  // GET /stock — all stock levels, optional ?low=true for qty=0
-  app.get('/', async (req, reply) => {
+export const stockRouter = Router();
+
+// GET /stock — all stock levels, optional ?low=true for qty=0
+stockRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { low } = req.query as { low?: string };
     const { rows } = await db.query(
       `SELECT ws.stock_id, ws.quantity, ws.updated_at,
@@ -13,11 +15,15 @@ export async function stockRoutes(app: FastifyInstance) {
        ${low === 'true' ? 'WHERE ws.quantity = 0' : ''}
        ORDER BY p.name`
     );
-    return rows;
-  });
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // GET /stock/:productId — stock for a single product
-  app.get<{ Params: { productId: string } }>('/:productId', async (req, reply) => {
+// GET /stock/:productId — stock for a single product
+stockRouter.get('/:productId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { rows } = await db.query(
       `SELECT ws.*, p.name, p.sku, p.unit
        FROM warehouse_stock ws
@@ -25,12 +31,16 @@ export async function stockRoutes(app: FastifyInstance) {
        WHERE ws.product_id = $1`,
       [req.params.productId]
     );
-    if (!rows[0]) return reply.notFound('Stock record not found');
-    return rows[0];
-  });
+    if (!rows[0]) return res.status(404).json({ error: 'Stock record not found' });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // PATCH /stock/:productId — set absolute quantity
-  app.patch<{ Params: { productId: string } }>('/:productId', async (req, reply) => {
+// PATCH /stock/:productId — set absolute quantity
+stockRouter.patch('/:productId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { quantity } = req.body as { quantity: number };
     const { rows } = await db.query(
       `UPDATE warehouse_stock
@@ -39,12 +49,16 @@ export async function stockRoutes(app: FastifyInstance) {
        RETURNING *`,
       [quantity, req.params.productId]
     );
-    if (!rows[0]) return reply.notFound('Stock record not found');
-    return rows[0];
-  });
+    if (!rows[0]) return res.status(404).json({ error: 'Stock record not found' });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // POST /stock/:productId/adjust — add or subtract from current qty
-  app.post<{ Params: { productId: string } }>('/:productId/adjust', async (req, reply) => {
+// POST /stock/:productId/adjust — add or subtract from current qty
+stockRouter.post('/:productId/adjust', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { delta } = req.body as { delta: number };
     const { rows } = await db.query(
       `UPDATE warehouse_stock
@@ -53,7 +67,9 @@ export async function stockRoutes(app: FastifyInstance) {
        RETURNING *`,
       [delta, req.params.productId]
     );
-    if (!rows[0]) return reply.notFound('Stock record not found');
-    return rows[0];
-  });
-}
+    if (!rows[0]) return res.status(404).json({ error: 'Stock record not found' });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});

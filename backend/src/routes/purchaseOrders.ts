@@ -1,9 +1,11 @@
-import { FastifyInstance } from 'fastify';
+import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../db';
 
-export async function purchaseOrderRoutes(app: FastifyInstance) {
-  // GET /purchase-orders — list POs, optional ?status= filter
-  app.get('/', async (req, reply) => {
+export const purchaseOrderRouter = Router();
+
+// GET /purchase-orders — list POs, optional ?status= filter
+purchaseOrderRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { status } = req.query as { status?: string };
     const params: unknown[] = [];
     const where = status
@@ -19,11 +21,15 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
        ORDER BY po.created_at DESC`,
       params
     );
-    return rows;
-  });
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // GET /purchase-orders/:id — PO with its lines
-  app.get<{ Params: { id: string } }>('/:id', async (req, reply) => {
+// GET /purchase-orders/:id — PO with its lines
+purchaseOrderRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const [poRes, linesRes] = await Promise.all([
       db.query(`SELECT * FROM purchase_orders WHERE po_id = $1`, [req.params.id]),
       db.query(
@@ -34,12 +40,16 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
         [req.params.id]
       ),
     ]);
-    if (!poRes.rows[0]) return reply.notFound('Purchase order not found');
-    return { ...poRes.rows[0], lines: linesRes.rows };
-  });
+    if (!poRes.rows[0]) return res.status(404).json({ error: 'Purchase order not found' });
+    res.json({ ...poRes.rows[0], lines: linesRes.rows });
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // POST /purchase-orders — create PO (with optional lines)
-  app.post('/', async (req, reply) => {
+// POST /purchase-orders — create PO (with optional lines)
+purchaseOrderRouter.post('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { po_number, supplier_name, notes, lines = [] } = req.body as {
       po_number: string;
       supplier_name?: string;
@@ -64,17 +74,21 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
         );
       }
       await client.query('COMMIT');
-      return reply.code(201).send(po);
+      res.status(201).json(po);
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
     } finally {
       client.release();
     }
-  });
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // PATCH /purchase-orders/:id/status — advance status
-  app.patch<{ Params: { id: string } }>('/:id/status', async (req, reply) => {
+// PATCH /purchase-orders/:id/status — advance status
+purchaseOrderRouter.patch('/:id/status', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { status } = req.body as { status: string };
     const extras: string[] = [];
     if (status === 'placed') extras.push(`placed_at = NOW()`);
@@ -85,12 +99,16 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
       `UPDATE purchase_orders SET ${setClause} WHERE po_id = $2 RETURNING *`,
       [status, req.params.id]
     );
-    if (!rows[0]) return reply.notFound('Purchase order not found');
-    return rows[0];
-  });
+    if (!rows[0]) return res.status(404).json({ error: 'Purchase order not found' });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
 
-  // POST /purchase-orders/:id/receive — mark qty received on lines and update stock
-  app.post<{ Params: { id: string } }>('/:id/receive', async (req, reply) => {
+// POST /purchase-orders/:id/receive — mark qty received on lines and update stock
+purchaseOrderRouter.post('/:id/receive', async (req: Request, res: Response, next: NextFunction) => {
+  try {
     const { lines } = req.body as {
       lines: Array<{ line_id: number; qty_received: number }>;
     };
@@ -129,12 +147,14 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
         [req.params.id]
       );
       await client.query('COMMIT');
-      return { message: 'Stock updated' };
+      res.json({ message: 'Stock updated' });
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
     } finally {
       client.release();
     }
-  });
-}
+  } catch (err) {
+    next(err);
+  }
+});

@@ -1,23 +1,28 @@
-import Fastify from 'fastify';
-import sensible from '@fastify/sensible';
-import { productRoutes } from './routes/products';
-import { bomRoutes } from './routes/bom';
-import { stockRoutes } from './routes/stock';
-import { purchaseOrderRoutes } from './routes/purchaseOrders';
-import { productionOrderRoutes } from './routes/productionOrders';
+import express from 'express';
+import { productRouter } from './routes/products';
+import { bomRouter } from './routes/bom';
+import { stockRouter } from './routes/stock';
+import { purchaseOrderRouter } from './routes/purchaseOrders';
+import { productionOrderRouter } from './routes/productionOrders';
 
 export function buildApp() {
-  const app = Fastify({ logger: true });
+  const app = express();
 
-  app.register(sensible);
+  app.use(express.json());
 
-  app.register(productRoutes,        { prefix: '/products' });
-  app.register(bomRoutes,            { prefix: '/bom' });
-  app.register(stockRoutes,          { prefix: '/stock' });
-  app.register(purchaseOrderRoutes,  { prefix: '/purchase-orders' });
-  app.register(productionOrderRoutes,{ prefix: '/production-orders' });
+  app.use('/products', productRouter);
+  app.use('/bom', bomRouter);
+  app.use('/stock', stockRouter);
+  app.use('/purchase-orders', purchaseOrderRouter);
+  app.use('/production-orders', productionOrderRouter);
 
-  app.get('/health', async () => ({ status: 'ok' }));
+  app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+
+  // Global error handler
+  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  });
 
   return app;
 }
